@@ -1,0 +1,242 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                     String       @id @default(uuid())
+  fullname               String
+  email                  String       @unique
+  password               String
+  role                   Role         @default(CLIENT)
+  refreshToken           String?
+  isVerified             Boolean      @default(false)
+  verificationCode       String?
+  verificationCodeExpires DateTime?
+  resetPasswordToken     String?
+  resetPasswordExpires   DateTime?
+  sessions               Session[]
+  lastActive             DateTime?
+  status                 UserStatus   @default(ACTIVE)
+
+  // Relations
+  activePlans            ActivePlan[]
+  messages               Message[]
+  notifications          Notification[]
+  payments               Payment[]
+  visitsClient           Visit[]      @relation("ClientVisits")
+  visitsStaff            Visit[]      @relation("StaffVisits")
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+}
+
+model Session {
+  id              String   @id @default(uuid())
+  userId          String
+  sessionStartTime DateTime @default(now())
+  sessionEndTime   DateTime?
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum Role {
+  ADMIN
+  CLIENT
+  STAFF
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Plan {
+  id              String          @id @default(uuid())
+  name            String
+  price           Float
+  pack            PackType
+  description     String
+  addsOnServices  PlanService[]
+  discounts       Discount[]
+  activePlans     ActivePlan[]
+  visits          Visit[]
+  payments        Payment[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+model AddsOnService {
+  id          String        @id @default(uuid())
+  name        String
+  price       Float
+  pack        PackType
+  description String?
+  planLinks   PlanService[]
+  activeLinks ActiveService[]
+  visits      Visit[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PlanService {
+  planId          String
+  serviceId       String
+  plan            Plan          @relation(fields: [planId], references: [id], onDelete: Cascade)
+  addsOnService   AddsOnService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([planId, serviceId])
+}
+
+model ActivePlan {
+  id             String          @id @default(uuid())
+  userId         String
+  planId         String
+  isActive       Boolean         @default(true)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan           Plan            @relation(fields: [planId], references: [id], onDelete: Cascade)
+  activeServices ActiveService[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model ActiveService {
+  id            String        @id @default(uuid())
+  activePlanId  String
+  serviceId     String
+  isActive      Boolean       @default(true)
+  activePlan    ActivePlan    @relation(fields: [activePlanId], references: [id], onDelete: Cascade)
+  addsOnService AddsOnService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+}
+
+model Discount {
+  id                 String   @id @default(uuid())
+  planId             String
+  description        String
+  voucherCode        String   @unique
+  discountPercentage Int
+  startDate          DateTime
+  endDate            DateTime
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  plan               Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+}
+
+model Message {
+  id       String        @id @default(uuid())
+  clientId String        @unique
+  client   User          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  messages Json          // store array of {senderId, message, read, createdAt}
+}
+
+model Notification {
+  id                 String          @id @default(uuid())
+  userId             String
+  type               NotificationType
+  message            String?
+  isRead             Boolean         @default(false)
+  relatedEntityId    String?
+  relatedEntityModel EntityType?
+  metadata           Json?
+  createdAt          DateTime        @default(now())
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum NotificationType {
+  VISIT_SCHEDULE
+  NEW_MESSAGE
+  VISIT_UPDATE
+  PLAN
+  SUBSCRIPTION
+  PAYMENT
+  VISIT
+  SYSTEM
+}
+
+enum EntityType {
+  PAYMENT
+  USER
+  PLAN
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  userId         String
+  visitId        String?
+  planId         String
+  amount         Float
+  status         PaymentStatus @default(PENDING)
+  transactionId  String?       @unique
+  paymentMethod  PaymentMethod
+  createdAt      DateTime      @default(now())
+  paymentDate    DateTime      @default(now())
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visit          Visit?        @relation(fields: [visitId], references: [id])
+  plan           Plan          @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([visitId])
+  @@index([status])
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  STRIPE
+}
+
+model Visit {
+  id                String          @id @default(uuid())
+  visitId           String          @unique
+  clientId          String?
+  staffId           String?
+  address           String?
+  date              DateTime?
+  status            VisitStatus     @default(PENDING)
+  cancellationReason String?
+  type              VisitType
+  notes             String?
+  issues            Json?           // store array of issue objects
+  isPaid            Boolean         @default(false)
+  planId            String?
+  addsOnServiceId   String?
+  client            User?           @relation("ClientVisits", fields: [clientId], references: [id])
+  staff             User?           @relation("StaffVisits", fields: [staffId], references: [id])
+  plan              Plan?           @relation(fields: [planId], references: [id])
+  addsOnService     AddsOnService?  @relation(fields: [addsOnServiceId], references: [id])
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+}
+
+enum VisitStatus {
+  COMPLETED
+  CANCELLED
+  CONFIRMED
+  PENDING
+}
+
+enum VisitType {
+  ROUTINE_CHECK
+  EMERGENCY
+  FOLLOW_UP
+}
+
+enum PackType {
+  WEEKLY
+  MONTHLY
+  DAILY
+}
